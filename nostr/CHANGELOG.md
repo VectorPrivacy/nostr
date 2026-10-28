@@ -27,17 +27,13 @@
 
 -->
 
-## v0.45.7 - 2026/11/05
+## Unreleased
 
-### Fixed
+### Performance
 
-- Fix building the `nip49` feature without `nip46` or `nip59` (https://github.com/nostrdevkit/nostr/pull/1511)
-
-## v0.45.6 - 2026/10/30
-
-### Security
-
-- Use constant-time equality checks for NIP-44 V2 HMAC
+- Compute `EventId`s by streaming the NIP-01 serialization into SHA-256 with `nostr-parse`
+  (with `std`) instead of building it with `serde_json` first: the same bytes, 1.4-1.7x
+  faster, and no allocation.
 
 ## v0.45.5 - 2026/09/11
 
