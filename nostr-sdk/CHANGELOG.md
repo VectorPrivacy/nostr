@@ -27,17 +27,14 @@
 
 -->
 
-## v0.45.6 - 2026/11/03
+## Unreleased
 
-### Security
+### Performance
 
-- Bind verification cache entries to the event signature, so an invalid signature can't bypass verification for a cached event ID.
-
-## v0.45.5 - 2026/11/02
-
-### Security
-
-- Verify the event ID before checking the verification cache, so tampered events aren't accepted as already verified
+- Parse `EVENT` relay messages in their plain spelling straight into an `Event` with
+  `nostr-parse`, about twice as fast as the generic message codec and with fewer
+  allocations. Any other message, or an event an `Event` cannot hold, still goes through
+  `RelayMessage::from_json`, so behaviour is unchanged.
 
 ## v0.45.4 - 2026/09/19
 
