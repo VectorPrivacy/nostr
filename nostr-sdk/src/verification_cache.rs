@@ -1,21 +1,22 @@
 //! Verification cache
 
-use std::collections::HashSet;
+use std::collections::HashMap;
 use std::fmt;
 use std::num::NonZeroUsize;
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard, PoisonError};
 
-use nostr::event::{Event, EventId};
+use nostr::event::{Event, EventId, Signature};
 
 /// The same event reaches every relay within seconds, so a short window keeps the hits.
 const DEFAULT_CAPACITY: NonZeroUsize = NonZeroUsize::new(32_000).unwrap();
 
-/// Two generations of IDs: when the newer fills, the older is dropped whole. A table, not a
-/// linked list, so an entry costs no allocation of its own.
+/// Two generations of verified events, each ID with the signature that checked out: the ID
+/// doesn't cover the signature, so a hit needs both. When the newer fills, the older is dropped
+/// whole. A table, not a linked list, so an entry costs no allocation of its own.
 #[derive(Default)]
 struct Generations {
-    current: HashSet<EventId>,
-    previous: HashSet<EventId>,
+    current: HashMap<EventId, Signature>,
+    previous: HashMap<EventId, Signature>,
 }
 
 impl Generations {
@@ -30,7 +31,7 @@ impl Generations {
 
     #[cfg(test)]
     fn contains(&self, id: &EventId) -> bool {
-        self.current.contains(id) || self.previous.contains(id)
+        self.current.contains_key(id) || self.previous.contains_key(id)
     }
 }
 
@@ -91,18 +92,18 @@ impl VerificationCache {
         self.ids.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Whether the signature is valid, checking it only for an ID not seen before.
+    /// Whether the signature is valid, checking it only for an ID and signature not seen before.
     ///
     /// The caller must have recomputed the event's ID: a hit vouches for the event data that
-    /// hashes to that ID, nothing else.
+    /// hashes to that ID, signed with that signature, nothing else.
     pub(crate) fn verify_signature(&self, event: &Event) -> bool {
         {
             let mut ids = self.lock();
-            if ids.current.contains(&event.id) {
+            if ids.current.get(&event.id) == Some(&event.sig) {
                 return true;
             }
-            if ids.previous.contains(&event.id) {
-                self.remember(&mut ids, event.id);
+            if ids.previous.get(&event.id) == Some(&event.sig) {
+                self.remember(&mut ids, event.id, event.sig);
                 return true;
             }
         }
@@ -113,12 +114,12 @@ impl VerificationCache {
         }
 
         let mut ids = self.lock();
-        self.remember(&mut ids, event.id);
+        self.remember(&mut ids, event.id, event.sig);
         true
     }
 
-    fn remember(&self, ids: &mut Generations, id: EventId) {
-        ids.current.insert(id);
+    fn remember(&self, ids: &mut Generations, id: EventId, sig: Signature) {
+        ids.current.insert(id, sig);
         if ids.current.len() >= self.capacity.get().div_ceil(2) {
             ids.previous = std::mem::take(&mut ids.current);
         }
@@ -198,15 +199,19 @@ mod tests {
         assert!(cache.verify_signature(&a));
         assert!(cache.verify_signature(&b));
         assert!(cache.lock().current.is_empty(), "a and b moved to the older generation");
-        assert!(cache.verify_signature(&with_bad_signature(b)));
+        assert!(!cache.verify_signature(&with_bad_signature(b.clone())), "an older hit still needs its signature");
+        assert!(cache.verify_signature(&b));
     }
 
     #[test]
-    fn a_cached_id_answers_without_rechecking() {
+    fn a_cached_id_answers_only_with_the_signature_it_was_checked_with() {
         let cache = VerificationCache::default();
         let event = note("once");
+        assert!(!cache.verify_signature(&with_bad_signature(event.clone())), "a bad signature first caches nothing");
+        assert!(cache.is_empty());
         assert!(cache.verify_signature(&event));
-        // Same id, broken signature: only a hit can answer true.
-        assert!(cache.verify_signature(&with_bad_signature(event)));
+        assert!(!cache.verify_signature(&with_bad_signature(event.clone())), "the same ID can't carry a broken signature past the cache");
+        assert!(cache.verify_signature(&event));
+        assert_eq!(cache.len(), 1);
     }
 }
