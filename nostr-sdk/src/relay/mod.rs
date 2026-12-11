@@ -14,6 +14,8 @@ use async_utility::time;
 use futures::{Stream, StreamExt};
 use nostr_database::prelude::*;
 use tokio::sync::{broadcast, oneshot};
+use tokio_stream::wrappers::BroadcastStream;
+use tokio_stream::wrappers::errors::BroadcastStreamRecvError;
 
 mod api;
 mod builder;
@@ -41,7 +43,6 @@ pub use self::status::*;
 use crate::client::ClientNotification;
 use crate::error::Error;
 use crate::shared::SharedState;
-use crate::stream::NotificationStream;
 
 /// Subscription auto-closed reason
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -214,13 +215,44 @@ impl Relay {
     ///
     /// The stream terminates when the relay shutdowns or is banned.
     ///
+    /// A listener that falls behind by more than the notification channel's capacity silently
+    /// misses what it fell behind on: [`Relay::notifications_checked`] reports those gaps.
+    ///
     /// <div class="warning">When you call this method, you subscribe to the notifications channel from that precise moment. Anything received by relay/s before that moment is not included in the channel!</div>
     #[inline]
     pub fn notifications(&self) -> Pin<Box<dyn Stream<Item = RelayNotification> + Send>> {
-        // If the relay is permanently unusable, return an empty stream
+        match self.checked_notification_stream() {
+            Some(stream) => Box::pin(
+                stream.filter_map(|notification| futures::future::ready(notification.ok())),
+            ),
+            None => Box::pin(futures::stream::empty()),
+        }
+    }
+
+    /// Get a new notification stream that reports the notifications it missed
+    ///
+    /// Like [`Relay::notifications`], but where a listener fell behind by more than the
+    /// notification channel's capacity, it gets `Err(missed)`, the number of notifications lost
+    /// there, so it can tell an incomplete result from a complete one.
+    ///
+    /// <div class="warning">When you call this method, you subscribe to the notifications channel from that precise moment. Anything received by relay/s before that moment is not included in the channel!</div>
+    #[inline]
+    pub fn notifications_checked(
+        &self,
+    ) -> Pin<Box<dyn Stream<Item = Result<RelayNotification, u64>> + Send>> {
+        match self.checked_notification_stream() {
+            Some(stream) => Box::pin(stream),
+            None => Box::pin(futures::stream::empty()),
+        }
+    }
+
+    /// `None` when the relay is permanently unusable.
+    fn checked_notification_stream(
+        &self,
+    ) -> Option<impl Stream<Item = Result<RelayNotification, u64>> + Send + 'static> {
         let status: RelayStatus = self.status();
         if status.is_banned() || status.is_shutdown() {
-            return Box::pin(futures::stream::empty());
+            return None;
         }
 
         // Subscribe to notifications
@@ -230,10 +262,13 @@ impl Relay {
         let (tx, rx_done) = oneshot::channel();
         let mut tx: Option<oneshot::Sender<()>> = Some(tx);
 
-        Box::pin(
-            NotificationStream::new(rx)
+        Some(
+            BroadcastStream::new(rx)
+                .map(|notification| {
+                    notification.map_err(|BroadcastStreamRecvError::Lagged(missed)| missed)
+                })
                 .inspect(move |notification| {
-                    if let RelayNotification::RelayStatus { status } = &notification {
+                    if let Ok(RelayNotification::RelayStatus { status }) = &notification {
                         if status.is_banned() || status.is_shutdown() {
                             // Take the sender and send the oneshot notification
                             if let Some(tx) = tx.take() {
@@ -1149,6 +1184,36 @@ mod tests {
 
         // Must return None, as it's empty
         assert!(res.is_none());
+    }
+
+    #[tokio::test]
+    async fn checked_notifications_report_what_a_slow_listener_missed() {
+        let url = RelayUrl::parse("ws://127.0.0.1:1").unwrap();
+        let relay = new_relay(url, RelayOptions::default().notification_channel_size(2));
+        let mut checked = relay.notifications_checked();
+        let mut plain = relay.notifications();
+
+        let sender = &relay.inner.internal_notification_sender;
+        sender
+            .send(RelayNotification::AuthenticationFailed)
+            .unwrap();
+        for _ in 0..4 {
+            sender.send(RelayNotification::Authenticated).unwrap();
+        }
+
+        assert_eq!(checked.next().await, Some(Err(3)));
+        assert_eq!(
+            checked.next().await,
+            Some(Ok(RelayNotification::Authenticated))
+        );
+        assert_eq!(
+            checked.next().await,
+            Some(Ok(RelayNotification::Authenticated))
+        );
+
+        // The plain stream skips the gap without a word.
+        assert_eq!(plain.next().await, Some(RelayNotification::Authenticated));
+        assert_eq!(plain.next().await, Some(RelayNotification::Authenticated));
     }
 
     #[tokio::test]

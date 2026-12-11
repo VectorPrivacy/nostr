@@ -29,6 +29,11 @@
 
 ## Unreleased
 
+### Added
+
+- `Relay::notifications_checked`: the notification stream with `Err(missed)` where a listener
+  fell behind the channel, which `Relay::notifications` skips without a word.
+
 ### Security
 
 - The shared verification cache keeps each event's verified signature beside its ID and answers
