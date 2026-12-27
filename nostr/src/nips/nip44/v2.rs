@@ -131,13 +131,17 @@ struct MessageKeys([u8; MESSAGE_KEYS_SIZE]);
 
 impl MessageKeys {
     #[inline]
-    pub fn encryption(&self) -> &[u8] {
-        &self.0[MESSAGES_KEYS_ENCRYPTION_RANGE]
+    pub fn encryption(&self) -> &[u8; MESSAGES_KEYS_ENCRYPTION_SIZE] {
+        self.0[MESSAGES_KEYS_ENCRYPTION_RANGE]
+            .first_chunk()
+            .expect("range has this length")
     }
 
     #[inline]
-    pub fn nonce(&self) -> &[u8] {
-        &self.0[MESSAGES_KEYS_NONCE_RANGE]
+    pub fn nonce(&self) -> &[u8; MESSAGES_KEYS_NONCE_SIZE] {
+        self.0[MESSAGES_KEYS_NONCE_RANGE]
+            .first_chunk()
+            .expect("range has this length")
     }
 
     #[inline]

@@ -25,7 +25,6 @@ std = [
     "bitcoin_hashes/std",
     "dep:nostr-parse",
     "cbc?/std",
-    "chacha20?/std",
     "chacha20poly1305?/std",
     "faster-hex/std",
     "rand?/std",
@@ -75,7 +74,7 @@ bech32 = { version = "0.12", default-features = false }
 bitcoin_hashes = { workspace = true, default-features = false, features = ["serde"] }
 bip39 = { version = "2.1", default-features = false, optional = true }
 cbc = { version = "0.1", optional = true }
-chacha20 = { version = "0.9", optional = true }
+chacha20 = { version = "0.10", optional = true }
 chacha20poly1305 = { version = "0.10", default-features = false, optional = true }
 faster-hex.workspace = true
 opaquerr.workspace = true
