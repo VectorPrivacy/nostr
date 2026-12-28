@@ -13,9 +13,13 @@
 
 ### Changed
 
+- Hex goes through an in-house SIMD module, and `heapless` leaves the dependency tree
+
 ### Added
 
 ### Fixed
+
+- Reject over-long input in the `from_hex` constructors instead of ignoring the extra characters
 
 ### Removed
 

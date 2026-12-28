@@ -25,7 +25,6 @@ std = [
     "bitcoin_hashes/std",
     "dep:nostr-parse",
     "chacha20poly1305?/std",
-    "faster-hex/std",
     "rand?/std",
     "secp256k1/std",
     "serde/std",
@@ -41,7 +40,6 @@ alloc = [
     "bitcoin_hashes/alloc",
     "cbc?/alloc",
     "chacha20poly1305?/alloc",
-    "faster-hex/alloc",
     "opaquerr/alloc",
     "rand?/alloc",
     "secp256k1/alloc",
@@ -75,7 +73,6 @@ bip39 = { version = "2.1", default-features = false, optional = true }
 cbc = { version = "0.2", default-features = false, features = ["block-padding", "alloc"], optional = true }
 chacha20 = { version = "0.10", optional = true }
 chacha20poly1305 = { version = "0.10", default-features = false, optional = true }
-faster-hex.workspace = true
 opaquerr.workspace = true
 rand = { version = "0.10", default-features = false, optional = true }
 scrypt = { version = "0.12", default-features = false, optional = true }

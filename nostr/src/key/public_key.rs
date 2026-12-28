@@ -177,7 +177,7 @@ impl PublicKey {
     #[inline]
     pub fn to_hex_byte_array(&self) -> [u8; Self::LEN * 2] {
         let mut buf = [0u8; Self::LEN * 2];
-        faster_hex::hex_encode(self.as_bytes(), &mut buf).expect("Buffer size is correct");
+        util::hex::encode_into(self.as_bytes(), &mut buf);
         buf
     }
 

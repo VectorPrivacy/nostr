@@ -23,6 +23,7 @@ use zeroize::Zeroizing;
 
 #[cfg(feature = "nip44")]
 pub(crate) mod ct_eq;
+pub mod hex;
 #[cfg(feature = "nip44")]
 pub(crate) mod hkdf;
 mod json;
@@ -60,13 +61,13 @@ where
     R: Rng,
 {
     let bytes: [u8; N] = random_bytes(rng);
-    faster_hex::hex_string(&bytes)
+    hex::encode(&bytes)
 }
 
 #[inline]
 pub(crate) fn hex_decode<const SIZE: usize>(hex: &str) -> Result<[u8; SIZE], Error> {
     let mut bytes: [u8; SIZE] = [0u8; SIZE];
-    faster_hex::hex_decode(hex.as_bytes(), &mut bytes).map_err(Error::malformed_display)?;
+    hex::decode_into(hex.as_bytes(), &mut bytes)?;
     Ok(bytes)
 }
 

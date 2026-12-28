@@ -193,7 +193,7 @@ where
 
     match msg {
         Some(query) => {
-            let message: String = faster_hex::hex_string(&query);
+            let message: String = nostr::hex::encode(&query);
             send_neg_msg(relay, subscription_id, &message).await
         }
         None => {
@@ -385,7 +385,7 @@ pub(super) async fn sync(
     let open_msg: ClientMessage = ClientMessage::NegOpen {
         subscription_id: Cow::Borrowed(&sub_id),
         filter: Cow::Borrowed(filter),
-        initial_message: Cow::Owned(faster_hex::hex_string(&initial_message)),
+        initial_message: Cow::Owned(nostr::hex::encode(&initial_message)),
     };
     relay.send_msg(open_msg).await?;
 
@@ -428,7 +428,7 @@ pub(super) async fn sync(
                                 Some(size) => {
                                     // Parse message
                                     let mut query: Vec<u8> = vec![0; size];
-                                    faster_hex::hex_decode(message.as_bytes(), &mut query)?;
+                                    nostr::hex::decode_into(message.as_bytes(), &mut query)?;
 
                                     // Reconcile
                                     let msg: Option<Vec<u8>> = negentropy.reconcile_with_ids(

@@ -1140,7 +1140,7 @@ impl InnerLocalRelay {
                     ws_tx,
                     RelayMessage::NegMsg {
                         subscription_id: Cow::Borrowed(&subscription_id),
-                        message: Cow::Owned(faster_hex::hex_string(&message)),
+                        message: Cow::Owned(nostr::hex::encode(&message)),
                     },
                 )
                 .await?;
@@ -1192,7 +1192,7 @@ impl InnerLocalRelay {
                             ws_tx,
                             RelayMessage::NegMsg {
                                 subscription_id,
-                                message: Cow::Owned(faster_hex::hex_string(&message)),
+                                message: Cow::Owned(nostr::hex::encode(&message)),
                             },
                         )
                         .await
@@ -1648,16 +1648,8 @@ where
 }
 
 /// Decode a hex-encoded negentropy payload.
-///
-/// `faster_hex::hex_decode` requires a caller-sized output buffer, so
-/// odd-length input must be rejected explicitly before halving the length.
 fn decode_negentropy_message(message: &str) -> Option<Vec<u8>> {
-    let size: usize = message.len().checked_div(2)?;
-
-    let mut buf: Vec<u8> = vec![0u8; size];
-    faster_hex::hex_decode(message.as_bytes(), &mut buf).ok()?;
-
-    Some(buf)
+    nostr::hex::decode(message.as_bytes()).ok()
 }
 
 #[inline]

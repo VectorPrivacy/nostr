@@ -340,7 +340,7 @@ mod tests {
         let mut storage = NegentropyStorageVector::new();
         storage.seal().unwrap();
         let mut negentropy = Negentropy::owned(storage, 60_000).unwrap();
-        let initial_message = faster_hex::hex_string(&negentropy.initiate().unwrap());
+        let initial_message = nostr::hex::encode(&negentropy.initiate().unwrap());
         socket
             .send(Message::Text(format!(
                 r#"["NEG-OPEN","neg",{{}},"{initial_message}"]"#

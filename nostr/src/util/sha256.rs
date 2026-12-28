@@ -66,7 +66,7 @@ impl Sha256Hash {
     #[inline]
     fn to_hex_byte_array(self) -> [u8; SIZE * 2] {
         let mut buf = [0u8; SIZE * 2];
-        faster_hex::hex_encode(self.as_bytes(), &mut buf).expect("Buffer size is correct");
+        super::hex::encode_into(self.as_bytes(), &mut buf);
         buf
     }
 }

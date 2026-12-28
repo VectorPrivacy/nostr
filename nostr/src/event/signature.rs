@@ -66,7 +66,7 @@ impl Signature {
     #[inline]
     fn hex_byte_array(&self) -> [u8; LEN * 2] {
         let mut buf = [0u8; LEN * 2];
-        faster_hex::hex_encode(self.as_bytes(), &mut buf).expect("Buffer size is correct");
+        util::hex::encode_into(self.as_bytes(), &mut buf);
         buf
     }
 }

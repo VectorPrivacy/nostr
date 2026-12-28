@@ -134,7 +134,7 @@ impl SecretKey {
     #[inline]
     pub fn to_secret_hex_byte_array(&self) -> [u8; Self::LEN * 2] {
         let mut buf = [0u8; Self::LEN * 2];
-        faster_hex::hex_encode(self.as_secret_bytes(), &mut buf).expect("Buffer size is correct");
+        crate::util::hex::encode_into(self.as_secret_bytes(), &mut buf);
         buf
     }
 

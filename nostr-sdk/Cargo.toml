@@ -28,7 +28,6 @@ local-relay = ["dep:nostr-memory", "tokio/net"]
 [dependencies]
 async-utility.workspace = true
 async-wsocket = { version = "0.17", features = ["socks"] }
-faster-hex = { workspace = true, features = ["std"] }
 futures = "0.3"
 negentropy = { workspace = true, features = ["std"] }
 nostr = { workspace = true, features = ["std", "rand", "os-rng"] }

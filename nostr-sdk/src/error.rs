@@ -51,7 +51,6 @@ opaquerr::define_error! {
         std::io::Error => ErrorKind::IO,
         nostr_database::error::Error => ErrorKind::Database,
         nostr_gossip::error::Error => ErrorKind::Gossip,
-        faster_hex::Error => ErrorKind::Protocol,
         negentropy::Error => ErrorKind::Protocol,
         #[cfg(any(feature = "local-relay", test))]
         async_wsocket::Error => ErrorKind::Other,

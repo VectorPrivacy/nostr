@@ -37,3 +37,6 @@ pub mod parser;
 pub mod prelude;
 pub mod types;
 mod util;
+
+#[doc(hidden)]
+pub use crate::util::hex;
