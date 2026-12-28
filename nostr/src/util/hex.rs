@@ -170,14 +170,31 @@ mod simd {
     target_feature = "sse2"
 ))]
 mod simd {
+    use super::DIGITS;
+
+    /// Both digits of every byte, so the leftovers take one load and one store each.
+    const PAIRS: [[u8; 2]; 256] = {
+        let mut table = [[0; 2]; 256];
+        let mut byte: usize = 0;
+        while byte < 256 {
+            table[byte] = [DIGITS[byte >> 4], DIGITS[byte & 0x0f]];
+            byte += 1;
+        }
+        table
+    };
+
     #[inline]
     pub(super) fn encode(src: &[u8], dst: &mut [u8]) -> usize {
-        let mut done: usize = 0;
-        if src.len() >= 64 && has_avx2() {
-            // SAFETY: AVX2 was just detected
-            done = unsafe { avx2::encode(src, dst) };
+        if src.len() >= 16 && has_avx2() {
+            // SAFETY: AVX2 was just detected, and the lengths are as it requires
+            unsafe { avx2::encode(src, dst) };
+        } else {
+            let done: usize = sse2::encode(src, dst);
+            for (byte, pair) in src[done..].iter().zip(dst[done * 2..].chunks_exact_mut(2)) {
+                pair.copy_from_slice(&PAIRS[usize::from(*byte)]);
+            }
         }
-        done + sse2::encode(&src[done..], &mut dst[done * 2..])
+        src.len()
     }
 
     #[inline]
@@ -303,29 +320,80 @@ mod simd {
 
         use super::super::DIGITS;
 
+        /// Encode all of `src`. Where it isn't a whole number of blocks, the last block overlaps
+        /// the one before it, so there is no scalar tail.
+        ///
+        /// # Safety
+        ///
+        /// AVX2 is available, `src` holds at least 16 bytes and `dst` twice as many as `src`.
         #[target_feature(enable = "avx2")]
-        pub(crate) unsafe fn encode(src: &[u8], dst: &mut [u8]) -> usize {
-            // SAFETY: each load and store stays in its chunk
+        pub(crate) unsafe fn encode(src: &[u8], dst: &mut [u8]) {
+            let len: usize = src.len();
+            let input: *const u8 = src.as_ptr();
+            let output: *mut u8 = dst.as_mut_ptr();
+            // SAFETY: every block starts at least its own length before the end
             unsafe {
                 let digits: __m256i =
                     _mm256_broadcastsi128_si256(_mm_loadu_si128(DIGITS.as_ptr().cast()));
-                let mask: __m256i = _mm256_set1_epi8(0x0f);
-                for (bytes, hex) in src.chunks_exact(32).zip(dst.chunks_exact_mut(64)) {
-                    // Unpacking works within 128-bit lanes, so the middle quarters swap first
-                    let input: __m256i = _mm256_permute4x64_epi64::<0b11_01_10_00>(
-                        _mm256_loadu_si256(bytes.as_ptr().cast()),
-                    );
-                    let high: __m256i = _mm256_shuffle_epi8(
-                        digits,
-                        _mm256_and_si256(_mm256_srli_epi16::<4>(input), mask),
-                    );
-                    let low: __m256i = _mm256_shuffle_epi8(digits, _mm256_and_si256(input, mask));
-                    let out: *mut __m256i = hex.as_mut_ptr().cast();
-                    _mm256_storeu_si256(out, _mm256_unpacklo_epi8(high, low));
-                    _mm256_storeu_si256(out.add(1), _mm256_unpackhi_epi8(high, low));
+                if len < 32 {
+                    encode_16(digits, input, output);
+                    if len > 16 {
+                        encode_16(digits, input.add(len - 16), output.add((len - 16) * 2));
+                    }
+                    return;
+                }
+
+                let last: usize = len - 32;
+                let mut from: usize = 0;
+                // On long inputs, stores that don't straddle cache lines repay an extra block
+                if len >= 4096 {
+                    encode_32(digits, input, output);
+                    from = (32 - (output as usize & 31)) / 2;
+                }
+                loop {
+                    encode_32(digits, input.add(from), output.add(from * 2));
+                    if from == last {
+                        break;
+                    }
+                    from = (from + 32).min(last);
                 }
             }
-            src.len() / 32 * 32
+        }
+
+        /// Sixteen bytes to thirty-two digits, with a single shuffle.
+        #[inline]
+        #[target_feature(enable = "avx2")]
+        unsafe fn encode_16(digits: __m256i, input: *const u8, output: *mut u8) {
+            // SAFETY: the caller has 16 bytes at `input` and room for 32 at `output`
+            unsafe {
+                // Each byte in its own 16-bit lane, split into its two nibbles
+                let bytes: __m256i = _mm256_cvtepu8_epi16(_mm_loadu_si128(input.cast()));
+                let split: __m256i =
+                    _mm256_or_si256(_mm256_srli_epi16::<4>(bytes), _mm256_slli_epi16::<8>(bytes));
+                let nibbles: __m256i = _mm256_and_si256(split, _mm256_set1_epi8(0x0f));
+                _mm256_storeu_si256(output.cast(), _mm256_shuffle_epi8(digits, nibbles));
+            }
+        }
+
+        /// Thirty-two bytes to sixty-four digits.
+        #[inline]
+        #[target_feature(enable = "avx2")]
+        unsafe fn encode_32(digits: __m256i, input: *const u8, output: *mut u8) {
+            // SAFETY: the caller has 32 bytes at `input` and room for 64 at `output`
+            unsafe {
+                let mask: __m256i = _mm256_set1_epi8(0x0f);
+                // Unpacking works within 128-bit lanes, so the middle quarters swap first
+                let bytes: __m256i =
+                    _mm256_permute4x64_epi64::<0b11_01_10_00>(_mm256_loadu_si256(input.cast()));
+                let high: __m256i = _mm256_shuffle_epi8(
+                    digits,
+                    _mm256_and_si256(_mm256_srli_epi16::<4>(bytes), mask),
+                );
+                let low: __m256i = _mm256_shuffle_epi8(digits, _mm256_and_si256(bytes, mask));
+                let out: *mut __m256i = output.cast();
+                _mm256_storeu_si256(out, _mm256_unpacklo_epi8(high, low));
+                _mm256_storeu_si256(out.add(1), _mm256_unpackhi_epi8(high, low));
+            }
         }
 
         #[target_feature(enable = "avx2")]
@@ -437,6 +505,26 @@ mod tests {
                 bytes,
                 "uppercase {len}"
             );
+        }
+    }
+
+    #[test]
+    fn encodes_at_any_alignment() {
+        // Short inputs end in an overlapping block, long ones also realign after the first
+        for len in [15, 16, 17, 31, 32, 33, 63, 65, 4095, 4096, 4097, 5000] {
+            let bytes = sample(len);
+            let hex = reference(&bytes);
+            for offset in 0..33 {
+                let mut buf = vec![b'.'; offset + len * 2 + 1];
+                encode_into(&bytes, &mut buf[offset..offset + len * 2]);
+                assert_eq!(
+                    &buf[offset..offset + len * 2],
+                    hex.as_bytes(),
+                    "{len} at {offset}"
+                );
+                assert!(buf[..offset].iter().all(|&b| b == b'.'));
+                assert_eq!(buf[offset + len * 2], b'.');
+            }
         }
     }
 
