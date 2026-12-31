@@ -2,7 +2,7 @@ use std::borrow::Cow;
 use std::cmp;
 use std::collections::HashMap;
 use std::net::SocketAddr;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::Duration;
 
@@ -1061,7 +1061,7 @@ impl InnerRelay {
             }
 
             // Sleep
-            time::sleep(PING_INTERVAL).await;
+            time::sleep(until_next_beat()).await;
         }
     }
 
@@ -2623,5 +2623,19 @@ mod benches {
                 let _ = relay.handle_raw_relay_message(msg).await;
             });
         });
+    }
+}
+
+/// How long until every relay's next ping is due: one beat for the whole process, so a phone's
+/// radio wakes once for all of them rather than once each.
+fn until_next_beat() -> Duration {
+    static EPOCH: OnceLock<Instant> = OnceLock::new();
+    let since = EPOCH.get_or_init(Instant::now).elapsed();
+    let left = PING_INTERVAL - Duration::from_nanos((since.as_nanos() % PING_INTERVAL.as_nanos()) as u64);
+    // A pong needs time to arrive before the next ping asks after it, over Tor and I2P too.
+    if left < PING_INTERVAL / 3 {
+        left + PING_INTERVAL
+    } else {
+        left
     }
 }

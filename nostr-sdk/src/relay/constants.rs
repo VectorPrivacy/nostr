@@ -24,7 +24,11 @@ pub(super) const NEGENTROPY_BATCH_SIZE_DOWN: usize = 100;
 pub(super) const MIN_ATTEMPTS: usize = 1;
 pub(super) const MIN_SUCCESS_RATE: f64 = 0.90;
 
+#[cfg(not(test))]
 pub(super) const PING_INTERVAL: Duration = Duration::from_secs(55); // Used also for latency calculation
+/// Ping interval for tests
+#[cfg(test)]
+pub(super) const PING_INTERVAL: Duration = Duration::from_millis(1000);
 
 /// Sleep interval
 #[cfg(not(test))]
